@@ -140,10 +140,10 @@ describe('Worker message handler', () => {
       try {
         await send('createTextIndex', ['Doc', 'body', { tokenizer: 'standard' }], 2);
         await send('textSearch', ['Doc', 'body', 'graph', 5, { filters: { city: 'Berlin' } }], 3);
-        await send('hybridSearch', ['Doc', 'body', 'emb', 'graph', 5, { filters: { x: 1 } }], 4);
+        await send('hybridSearch', ['Doc', 'body', 'emb', 'graph', 5, { queryVector: [0.1, 0.9], fusion: 'weighted', weights: [0.3, 0.7], ef: 50, filters: { x: 1 } }], 4);
         expect(create).toHaveBeenCalledWith('Doc', 'body', { tokenizer: 'standard' });
         expect(text).toHaveBeenCalledWith('Doc', 'body', 'graph', 5, { filters: { city: 'Berlin' } });
-        expect(hybrid).toHaveBeenCalledWith('Doc', 'body', 'emb', 'graph', 5, { filters: { x: 1 } });
+        expect(hybrid).toHaveBeenCalledWith('Doc', 'body', 'emb', 'graph', 5, { queryVector: [0.1, 0.9], fusion: 'weighted', weights: [0.3, 0.7], ef: 50, filters: { x: 1 } });
       } finally {
         create.mockRestore();
         text.mockRestore();
@@ -219,6 +219,22 @@ describe('Worker message handler', () => {
         await new PersistenceManager(persist).clear();
       }
     });
+  });
+
+  it('reopens a persisted database whatever maxSnapshotBytes says', async () => {
+    const persist = 'worker-max-snapshot-bytes';
+    await new PersistenceManager(persist).clear();
+    try {
+      await send('init', [{ persist }]);
+      await send('execute', ["INSERT (:Person {name: 'Alice'})"]);
+      await send('close');
+
+      expect((await send('init', [{ persist, maxSnapshotBytes: 1 }])).error).toBeUndefined();
+      expect((await send('nodeCount')).result).toBe(1);
+    } finally {
+      await send('close');
+      await new PersistenceManager(persist).clear();
+    }
   });
 
   describe('storageStats', () => {

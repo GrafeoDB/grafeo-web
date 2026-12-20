@@ -1,5 +1,6 @@
 /**
- * Engine settings (`memoryLimit`, `pathSearchBudget`, `historyRetention`) and
+ * Engine settings (`memoryLimit`, `pathSearchBudget`, `historyRetention`, the
+ * limits Grafeo 0.6.4 adds and `maxSnapshotBytes`) and
  * time-travel reads through the full and lite wrappers on the real engines,
  * with IndexedDB from fake-indexeddb. Run with: npm run test:integration
  */
@@ -190,6 +191,69 @@ describe.each([
     await db.execute("INSERT (:Person {name: 'Gus'})");
     await expect(db.executeAsOf('MATCH (p) RETURN p', 1n)).rejects.toThrow(/^GRAFEO-V001: .*not retained/);
     expect(await db.executeAsOf('MATCH (p) RETURN count(p) AS c', await db.currentEpoch())).toEqual([{ c: 2 }]);
+    await db.close();
+  });
+
+  it('the settings Grafeo 0.6.4 adds reach the engine', async () => {
+    const noPlans = await Db.create({ planCacheLimit: 0 });
+    expect(await noPlans.execute('RETURN 1 AS x')).toEqual([{ x: 1 }]);
+    if (noPlans instanceof GrafeoDB) {
+      expect((await noPlans.memoryUsage()).caches.plan_cache_limit_bytes).toBe(0);
+    }
+    await noPlans.close();
+
+    const bounded = await Db.create({
+      pathExpansionLimit: 2,
+      maxQueryLength: 64,
+      maxIdentifierLength: 8,
+      historyRetention: 'forever',
+      historyRetentionLimit: MiB,
+      snapshotRetentionLimit: MiB,
+    });
+    await bounded.execute('INSERT (:N)-[:R]->(:N)-[:R]->(:N)-[:R]->(:N)');
+    await expect(bounded.execute('MATCH (a)-[:R]->{1,3}(b) RETURN count(*) AS c')).rejects.toThrow(/^GRAFEO-Q009: /);
+    await expect(bounded.execute(`RETURN '${'x'.repeat(64)}' AS s`)).rejects.toThrow(/^GRAFEO-Q002: .*query length limit/);
+    await expect(bounded.execute('RETURN 1 AS abcdefghijk')).rejects.toThrow(/^GRAFEO-Q002: /);
+    // Values passed as parameters do not count.
+    expect(await bounded.execute('RETURN size($s) AS n', { params: { s: 'x'.repeat(1000) } })).toEqual([{ n: 1000 }]);
+    await bounded.close();
+
+    await expect(Db.create({ snapshotRetentionLimit: 1000 })).rejects.toThrow(/at least 1 MiB/);
+    await expect(Db.create({ planCacheLimit: -1 })).rejects.toThrow('planCacheLimit must be a whole number of bytes, 0 or more');
+  });
+
+  it('import() and signedImport() refuse a snapshot past maxSnapshotBytes, by default memoryLimit, and keep the data', async () => {
+    const source = await Db.create();
+    await source.execute('INSERT (:Blob {s: $s})', { params: { s: 'x'.repeat(8 * MiB) } });
+    const snapshot = await source.export();
+    const key = new Uint8Array([9, 9, 9]);
+    const signed = await source.signedExport(key);
+    await source.close();
+
+    const small = await Db.create({ memoryLimit: 4 * MiB });
+    await small.execute("INSERT (:Person {name: 'Alix'})");
+    await expect(small.import(snapshot)).rejects.toThrow(/past the memory limit, the default for maxSnapshotBytes/);
+    await expect(small.signedImport(signed, key)).rejects.toThrow(/past the memory limit, the default for maxSnapshotBytes/);
+    expect(await small.execute('MATCH (p:Person) RETURN p.name')).toEqual([{ 'p.name': 'Alix' }]);
+    await small.close();
+
+    const roomy = await Db.create({ memoryLimit: 4 * MiB, maxSnapshotBytes: 16 * MiB });
+    await roomy.signedImport(signed, key);
+    expect(await roomy.execute('MATCH (b:Blob) RETURN size(b.s) AS n')).toEqual([{ n: 8 * MiB }]);
+    await expect(roomy.import(snapshot)).resolves.toBeUndefined();
+    await roomy.close();
+
+    const tight = await Db.create({ maxSnapshotBytes: 1024 });
+    await expect(tight.import(snapshot)).rejects.toThrow(/past maxSnapshotBytes \(1024 bytes\)/);
+    await tight.close();
+  });
+
+  it('a result larger than memoryLimit fails with GRAFEO-S001 (WebAssembly enforces it from Grafeo 0.6.4)', async () => {
+    const db = await Db.create({ memoryLimit: 4 * MiB });
+    await expect(
+      db.execute("UNWIND range(1, 200000) AS i RETURN i, 'text that takes room ' || CAST(i AS STRING) AS t"),
+    ).rejects.toThrow(/^GRAFEO-S001: /);
+    expect(await db.execute('UNWIND range(1, 10) AS i RETURN count(i) AS c')).toEqual([{ c: 10 }]);
     await db.close();
   });
 

@@ -44,6 +44,84 @@ export interface EngineOptions {
    * `clear()` starts without it.
    */
   historyRetention?: 'off' | 'forever' | number;
+  /**
+   * How many bytes of replaced data the history may keep, a positive whole
+   * number, on top of the `historyRetention` window. No limit by default.
+   * Needs Grafeo 0.6.4 or later.
+   */
+  historyRetentionLimit?: number;
+  /**
+   * How many bytes of cached query plans the database keeps, a whole number:
+   * 0 keeps none. A sixty-fourth of `memoryLimit` by default (at least 4 MiB,
+   * at most 64 MiB). Needs Grafeo 0.6.4 or later.
+   */
+  planCacheLimit?: number;
+  /**
+   * How many edges and path elements one statement's path searches may
+   * handle, a positive whole number (100 million by default). Past it the
+   * statement throws `GRAFEO-Q009`. Needs Grafeo 0.6.4 or later.
+   */
+  pathExpansionLimit?: number;
+  /**
+   * The longest statement, in bytes (16 MiB by default); a longer one throws
+   * `GRAFEO-Q002` before it runs. Parameters do not count. Needs Grafeo 0.6.4
+   * or later.
+   */
+  maxQueryLength?: number;
+  /**
+   * The longest name in a statement, in bytes (16 KiB by default); a longer
+   * one throws `GRAFEO-Q002`. Needs Grafeo 0.6.4 or later.
+   */
+  maxIdentifierLength?: number;
+  /**
+   * How many bytes of replaced data an open transaction may still read, at
+   * least 1 MiB (a quarter of `memoryLimit` by default). Past it the
+   * transaction's next call throws the retryable `GRAFEO-T012` and rolls it
+   * back. Needs Grafeo 0.6.4 or later.
+   */
+  snapshotRetentionLimit?: number;
+  /**
+   * The largest snapshot `import()` and `signedImport()` take, a positive
+   * whole number of bytes (`memoryLimit` by default). They throw for a larger
+   * snapshot, or for a value that is not one, and change nothing. A database
+   * persisted in IndexedDB reopens whatever its size. Needs Grafeo 0.6.4 or
+   * later.
+   */
+  maxSnapshotBytes?: number;
+}
+
+/**
+ * A point property value, as results return it and parameters take it
+ * (Grafeo 0.6.4 or later): WGS84 or Cartesian, with an optional third
+ * coordinate. Results always name the `crs`; a parameter may leave it out.
+ * `point()` and `distance()` need the full build.
+ *
+ * @experimental As in Grafeo 0.6.4.
+ */
+export interface SpatialPoint {
+  $point:
+    | { crs?: 'wgs-84' | 'wgs-84-3d'; longitude: number; latitude: number; height?: number }
+    | { crs?: 'cartesian' | 'cartesian-3d'; x: number; y: number; z?: number };
+}
+
+/**
+ * The type a result cell was built with: `'node'`, `'edge'`, `'path'`,
+ * `'any'` or another type's name, or a list, tuple, struct or map of them.
+ */
+export type CellType =
+  | string
+  | { list: CellType }
+  | { tuple: CellType[] }
+  | { struct: Record<string, CellType> }
+  | { map: CellType };
+
+/**
+ * The types of a result's cells: the rows before the first run have
+ * `columns`, the rows of a run from its `from` row on its own.
+ */
+export interface CellTypes {
+  columns: CellType[];
+  runs: { from: number; columns: CellType[] }[];
 }
 
 /**
@@ -166,6 +244,13 @@ export interface RawQueryResult {
    * @experimental Its operators and keys may still change in Grafeo 0.6.x.
    */
   profile?: unknown;
+  /**
+   * The type each cell was built with, so an object in a row is a node or an
+   * edge exactly where its type says so.
+   *
+   * @experimental New in Grafeo 0.6.4; it may change or be removed.
+   */
+  cellTypes?: CellTypes;
 }
 
 /** What `compact()` did, as the engine reports it. */
@@ -256,6 +341,18 @@ export interface TextSearchOptions {
    * matching nodes are searched, so up to `k` matching results come back.
    */
   filters?: Record<string, unknown>;
+}
+
+/** Options for hybrid search: `filters`, and the vector half (Grafeo 0.6.4 or later). */
+export interface HybridSearchOptions extends TextSearchOptions {
+  /** The query of the vector half; without it only the text half runs. */
+  queryVector?: Float32Array | number[];
+  /** How the halves are combined: `'rrf'` (Reciprocal Rank Fusion, the default) or `'weighted'`. */
+  fusion?: 'rrf' | 'weighted';
+  /** The weights of a `'weighted'` fusion. Default: `[0.5, 0.5]`. */
+  weights?: [text: number, vector: number];
+  /** Search beam width of the vector half. Default: the index's. */
+  ef?: number;
 }
 
 /** A node to import via importLpg(). */
@@ -387,8 +484,10 @@ export interface MemoryUsage {
   total_bytes: number;
   /** The memory limit (`memoryLimit`), in bytes. */
   limit_bytes: number;
-  /** What one statement may hold, in bytes; WebAssembly builds do not enforce it. */
+  /** What one statement and its result may hold, in bytes; past it the statement throws `GRAFEO-S001` (from Grafeo 0.6.4). */
   query_limit_bytes: number;
+  /** How many bytes deleted rows may hold before a commit reclaims them (Grafeo 0.6.4 or later). */
+  reclaim_limit_bytes?: number;
   store: { total_bytes: number; [key: string]: unknown };
   indexes: { total_bytes: number; [key: string]: unknown };
   mvcc: { total_bytes: number; [key: string]: unknown };
@@ -398,7 +497,7 @@ export interface MemoryUsage {
   buffer_manager: { budget_bytes: number; allocated_bytes: number; hard_limit_bytes: number; [key: string]: unknown };
   /** RDF triples and terms; present when the database holds any. */
   rdf?: { total_bytes: number; [key: string]: unknown };
-  /** Change data capture; present when it holds anything. */
+  /** Change data capture; WebAssembly builds have none, so Grafeo 0.6.4 leaves it out. */
   cdc?: { total_bytes: number; [key: string]: unknown };
   /** Always zero in WebAssembly builds, which do not spill. */
   spill: { total_bytes: number; [key: string]: unknown };

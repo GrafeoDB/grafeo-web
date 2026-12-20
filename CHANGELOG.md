@@ -2,6 +2,48 @@
 
 All notable changes to `@grafeo-db/web`.
 
+## [0.6.4] - 2026-12-20
+
+Points and limits release: a property can hold a point, `create()` takes the limits Grafeo 0.6.4 adds, hybrid search runs its vector half, and the engine is Grafeo Core 0.6.4. Results that change on upgrade: `||` joins only strings (`CAST(x AS STRING)` keeps the text), a value where a pattern needs a node is refused (write `MATCH (x) WHERE id(x) = 1`), a statement or result that would pass `memoryLimit` fails with `GRAFEO-S001`, and `import()` refuses a snapshot larger than `memoryLimit` unless `maxSnapshotBytes` allows it. Databases persisted by 0.6.3 load unchanged, and one that holds a point cannot go back to 0.6.3.
+
+### Added
+
+- **A property can hold a point** (Experimental): `{ $point: { longitude, latitude } }` or `{ $point: { x, y } }`, with an optional third coordinate, goes in as a parameter and comes back with its `crs`, in every mode and in lite. `p.latitude` reads a component and `IS TYPED POINT` checks for one; `point()`, `distance()` and `withinBBox()` need the full build, and lite refuses them with `GRAFEO-Q004`.
+- **Engine limits in `create()`**: `planCacheLimit`, `pathExpansionLimit`, `maxQueryLength`, `maxIdentifierLength`, `snapshotRetentionLimit` and `historyRetentionLimit`, in direct, worker, worker-client and lite mode, kept for the database's whole life as the 0.6.3 settings are. Past them a statement fails with `GRAFEO-Q009` (path expansions) or `GRAFEO-Q002` (statement or name length), and a transaction with the retryable `GRAFEO-T012`.
+- **`maxSnapshotBytes` in `create()`**: the largest snapshot `import()` and `signedImport()` take, `memoryLimit` by default.
+- **Hybrid search takes the query of its vector half**: `hybridSearch()` options take `queryVector`, `fusion` (`'rrf'`, the default, or `'weighted'`), `weights` and `ef`.
+- **`executeRaw()` reports `cellTypes`** (Experimental): the type each cell was built with (`'node'`, `'edge'`, `'path'`, `'any'`, ...), so an object in a row is a node or an edge exactly where its type says so.
+- **New types**: `SpatialPoint`, `HybridSearchOptions`, `CellType` and `CellTypes`, and `MemoryUsage.reclaim_limit_bytes`.
+
+### Changed
+
+Queries that ran in 0.6.3 and now fail or answer differently, from Grafeo Core 0.6.4 except the last entry; the full list is in Grafeo's [CHANGELOG](https://github.com/GrafeoDB/grafeo/blob/main/CHANGELOG.md).
+
+- **`||` joins only strings, and a list with a list**: a string joined with another kind of value fails with `GRAFEO-Q006` (GQLSTATUS `22G12`), where 0.6.3 wrote the value as text. `CAST(n.age AS STRING) || ' years'` keeps the text.
+- **A value where a pattern needs a node or an edge is refused**: `UNWIND [1] AS x MATCH (x)-->(y)`, or a value from `WITH`, `LET` or a parameter, fails with `GRAFEO-Q002`, where 0.6.3 read the integer as an id. Write `MATCH (x) WHERE id(x) = 1`.
+- **A node, an edge or a path is refused as a property value**: `SET a.friend = b` fails with `22G12` and writes nothing, and arithmetic or `toString()` on a node fails too, where 0.6.3 used its id. Write `id(b)`.
+- **A node built into a value is the node**: list comprehensions, `CASE`, `coalesce`, `min`, `max` and an aggregating `RETURN` give the node or edge (an object with `_id`), where 0.6.3 gave its id.
+- **A statement or result that would pass `memoryLimit` fails with `GRAFEO-S001`**: WebAssembly now holds the query memory limit (`memoryUsage().query_limit_bytes`, `memoryLimit` by default), where 0.6.3 answered such a query whole.
+- **Long statements, names and path searches fail at the defaults**: a statement over 16 MiB or a name over 16 KiB fails with `GRAFEO-Q002`, and a statement's path searches fail with `GRAFEO-Q009` past 100 million expansions. Pass large values as parameters, or raise the limits in `create()`.
+- **A GQL path pattern that can match without end is refused**: an unbounded quantifier such as `-[:R]->{1,}` needs `TRAIL`, `ACYCLIC`, `SIMPLE` or a selector, and fails with GQLSTATUS `42001` without one.
+- **`import()` and `signedImport()` refuse a snapshot larger than `memoryLimit`** unless `maxSnapshotBytes` allows it, and change nothing; 0.6.3 took any snapshot up to 128 MiB. A database persisted in IndexedDB reopens whatever its size.
+
+### Fixed
+
+From Grafeo Core 0.6.4, except the last entry.
+
+- **A write to an integer no longer changes the node with that id**: `UNWIND [0] AS x DETACH DELETE x` deleted node 0 in 0.6.3; such writes now fail with `22G12` and write nothing.
+- **A GQL `LIMIT` keeps its rows before a `DISTINCT`, a grouping, a `WHERE` or an `ORDER BY`**: `MATCH (n:Person) WITH n.age AS a LIMIT 10 RETURN DISTINCT a` returned too few rows in 0.6.3.
+- **Hybrid search uses its vector half**: with `queryVector`, `hybridSearch()` ranks by text and vector; 0.6.3 ranked by text alone.
+- **Snapshots over 128 MiB import and reload again**: `import()` and `signedImport()` take them up to `memoryLimit` (or `maxSnapshotBytes`), and a database persisted in IndexedDB reopens at any size, where 0.6.3 refused the reload and started empty with the data under `<key>__backup`.
+
+### Upgrading
+
+- **The engine**: `@grafeo-db/wasm` and `@grafeo-db/wasm-lite` `0.6.4`, pinned to that exact version.
+- **Persisted databases carry over**: the snapshots of 0.5.x and 0.6.x releases load unchanged, and 0.6.4 still writes snapshot v5 unless the database holds a point.
+- **Back to 0.6.3**: 0.6.3 opens the snapshots 0.6.4 writes, except one that holds a point: that one is snapshot v6, which 0.6.3 refuses (`GRAFEO-V001`), keeps under `<key>__backup` and starts empty. Deleting the points first makes the next save v5 again.
+- **Larger binaries**: the full WebAssembly binary is 2.49 MB gzipped (2.12 MB in 0.6.3) and the lite one 1.72 MB (1.44 MB).
+
 ## [0.6.3] - 2026-11-15
 
 Engine settings release: `create()` takes `memoryLimit`, `pathSearchBudget` and `historyRetention`, `executeAsOf()` reads the database as it was at an earlier point, and the engine is Grafeo Core 0.6.3. Results that change on upgrade: a path search over its budget fails with `GRAFEO-S001` instead of `GRAFEO-Q006`, `CLEAR GRAPH` of a missing graph fails unless `SILENT`, a SPARQL `MINUS` after another one or after a sub-SELECT removes its solutions, and RDF data counts in full against the memory limit, so an RDF database reaches it sooner. Databases persisted by 0.6.2 load unchanged.

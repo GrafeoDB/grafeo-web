@@ -5,6 +5,8 @@ import { assertCompactWorks } from './engine-quirks';
 import { PersistenceManager, openPersisted } from './persistence';
 import { ensureLiteWasmInitialized } from './wasm-init-lite';
 import type {
+  CellType,
+  CellTypes,
   Change,
   CompactReport,
   DatabaseInfo,
@@ -22,12 +24,15 @@ import type {
   SchemaInfo,
   SchemaLabel,
   SchemaProperty,
+  SpatialPoint,
   StorageStats,
   TimePoint,
   WriteCounters,
 } from './types';
 
 export type {
+  CellType,
+  CellTypes,
   Change,
   CompactReport,
   DatabaseInfo,
@@ -45,6 +50,7 @@ export type {
   SchemaInfo,
   SchemaLabel,
   SchemaProperty,
+  SpatialPoint,
   StorageStats,
   TimePoint,
   WriteCounters,
@@ -104,7 +110,8 @@ export class GrafeoDB {
         options.persist,
         persistence,
         WasmDatabase.version(),
-        (snapshot) => WasmDatabase.importSnapshot(snapshot, engineOptions),
+        // The database's own state: it reopens whatever its size.
+        (snapshot) => WasmDatabase.importSnapshot(snapshot, { ...engineOptions, maxSnapshotBytes: snapshot.byteLength }),
         () => new WasmDatabase(engineOptions),
       );
     } else {

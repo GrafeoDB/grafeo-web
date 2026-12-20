@@ -117,7 +117,8 @@ async function handleMessage(request: WorkerRequest): Promise<void> {
             options.persist,
             nextPersistence,
             Database.version(),
-            (snapshot) => Database.importSnapshot(snapshot, nextOptions),
+            // The database's own state: it reopens whatever its size.
+            (snapshot) => Database.importSnapshot(snapshot, { ...nextOptions, maxSnapshotBytes: snapshot.byteLength }),
             () => new Database(nextOptions),
           );
         } else {

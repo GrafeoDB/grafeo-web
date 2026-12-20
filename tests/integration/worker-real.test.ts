@@ -51,7 +51,14 @@ describe('worker entry on the real engine', () => {
     expect(answers.map((a) => a.id)).toEqual(ids);
     expect(answers.map((a) => a.error)).toEqual([undefined, undefined, undefined, undefined]);
     expect(answers[2].result).toEqual([{ 'a.name': 'Alix', 'b.name': 'Gus' }]);
-    expect(answers[3].result).toMatch(/^0\.6\.3($|-)/);
+    expect(answers[3].result).toMatch(/^0\.6\.4($|-)/);
+    expect((await call('close')).error).toBeUndefined();
+  });
+
+  it('a point parameter comes back as { $point } (Grafeo 0.6.4)', async () => {
+    expect((await call('init')).result).toBe(true);
+    const answer = await call('execute', 'RETURN $p AS p', { params: { p: { $point: { x: 1, y: 2 } } } });
+    expect(answer.result).toEqual([{ p: { $point: { crs: 'cartesian', x: 1, y: 2 } } }]);
     expect((await call('close')).error).toBeUndefined();
   });
 
