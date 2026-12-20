@@ -202,12 +202,11 @@ describe('WorkerProxy', () => {
         'Doc', 'body', 'graph', 5, { filters: { city: 'Berlin' } },
       ]);
 
-      const hybrid = proxy.hybridSearch('Doc', 'body', 'emb', 'graph', 5, { filters: { x: 1 } });
+      const hybridOptions = { queryVector: new Float32Array([0.1, 0.9]), fusion: 'rrf', ef: 50, filters: { x: 1 } } as const;
+      const hybrid = proxy.hybridSearch('Doc', 'body', 'emb', 'graph', 5, hybridOptions);
       respondToLast([]);
       await hybrid;
-      expect(calls[calls.length - 1][0].args).toEqual([
-        'Doc', 'body', 'emb', 'graph', 5, { filters: { x: 1 } },
-      ]);
+      expect(calls[calls.length - 1][0].args).toEqual(['Doc', 'body', 'emb', 'graph', 5, hybridOptions]);
     });
 
     it('sends dropTextIndex and resolves with boolean', async () => {

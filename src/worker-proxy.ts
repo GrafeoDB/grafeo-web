@@ -7,6 +7,7 @@ import type {
   DatabaseSnapshot,
   ExecuteAsOfOptions,
   ExecuteOptions,
+  HybridSearchOptions,
   ImportRowsOptions,
   LpgImportData,
   LpgImportResult,
@@ -224,7 +225,7 @@ export class WorkerProxy {
     vectorProp: string,
     queryText: string,
     k: number,
-    options?: TextSearchOptions,
+    options?: HybridSearchOptions,
   ): Promise<SearchResult[]> {
     return (await this.send('hybridSearch', [label, textProp, vectorProp, queryText, k, options])) as SearchResult[];
   }

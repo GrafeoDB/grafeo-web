@@ -2,7 +2,7 @@
  * Mock for @grafeo-db/wasm used in tests.
  *
  * Simulates a basic in-memory graph database with INSERT/MATCH support.
- * Matches the WASM 0.6.3 API surface.
+ * Matches the WASM 0.6.4 API surface.
  */
 
 interface Node {
@@ -202,15 +202,14 @@ export class Database {
     rows: unknown[][];
     executionTimeMs?: number;
     warnings: { code: string; kind: string; message: string }[];
+    cellTypes: { columns: string[]; runs: { from: number; columns: string[] }[] };
   } {
     this.assertNotFreed();
     const results = this.execute(query);
-    if (results.length === 0) {
-      return { columns: [], rows: [], executionTimeMs: 0.1, warnings: [] };
-    }
-    const columns = Object.keys(results[0]);
+    const columns = results.length === 0 ? [] : Object.keys(results[0]);
     const rows = results.map((row) => columns.map((col) => row[col]));
-    return { columns, rows, executionTimeMs: 0.1, warnings: [] };
+    const cellTypes = { columns: columns.map(() => 'any'), runs: [] };
+    return { columns, rows, executionTimeMs: 0.1, warnings: [], cellTypes };
   }
 
   executeWithLanguage(
@@ -620,13 +619,13 @@ export class Database {
       is_persistent: false,
       path: null,
       wal_enabled: false,
-      version: '0.6.2-mock',
+      version: '0.6.4-mock',
       features: ['gql'],
     };
   }
 
   static version(): string {
-    return '0.6.2-mock';
+    return '0.6.4-mock';
   }
 
   exportSnapshot(): Uint8Array {
@@ -658,6 +657,13 @@ export class Database {
   }
 
   static importSnapshot(data: Uint8Array, options?: object | null): Database {
+    // maxSnapshotBytes caps the import (0.6.4) and is no setting of the database.
+    const { maxSnapshotBytes, ...settings } = (options ?? {}) as { maxSnapshotBytes?: number };
+    if (maxSnapshotBytes !== undefined && data.length > maxSnapshotBytes) {
+      throw new Error(
+        `importSnapshot: the snapshot is ${data.length} bytes, past maxSnapshotBytes (${maxSnapshotBytes} bytes); set the maxSnapshotBytes option to import it`,
+      );
+    }
     const header = new TextDecoder().decode(data.slice(0, 4));
     if (header === 'GSN1') {
       throw new Error(
@@ -667,7 +673,7 @@ export class Database {
     }
     const json = new TextDecoder().decode(data);
     const parsed = JSON.parse(json) as { nodes: Node[]; edges: Edge[] };
-    const db = new Database(options);
+    const db = new Database(settings);
     db.nodes = parsed.nodes;
     db.edges = parsed.edges;
     db.history.clear();

@@ -55,6 +55,13 @@ describe('worker entry on the real engine', () => {
     expect((await call('close')).error).toBeUndefined();
   });
 
+  it('a point parameter comes back as { $point } (Grafeo 0.6.4)', async () => {
+    expect((await call('init')).result).toBe(true);
+    const answer = await call('execute', 'RETURN $p AS p', { params: { p: { $point: { x: 1, y: 2 } } } });
+    expect(answer.result).toEqual([{ p: { $point: { crs: 'cartesian', x: 1, y: 2 } } }]);
+    expect((await call('close')).error).toBeUndefined();
+  });
+
   it('detachDeleteNode, the richer schema and a vector parameter reach the engine', async () => {
     expect((await call('init')).result).toBe(true);
     await call('execute', "INSERT (:Person {name: 'Alix'})-[:KNOWS]->(:Person {name: 'Gus'})");

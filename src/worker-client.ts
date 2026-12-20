@@ -21,6 +21,8 @@
 import { WorkerProxy } from './worker-proxy';
 import type {
   BatchEdge,
+  CellType,
+  CellTypes,
   Change,
   CompactReport,
   CreateOptions,
@@ -29,6 +31,7 @@ import type {
   EngineOptions,
   ExecuteAsOfOptions,
   ExecuteOptions,
+  HybridSearchOptions,
   ImportRowsOptions,
   LpgEdge,
   LpgImportData,
@@ -50,6 +53,7 @@ import type {
   SchemaLabel,
   SchemaProperty,
   SearchResult,
+  SpatialPoint,
   StorageStats,
   TextIndexOptions,
   TextSearchOptions,
@@ -65,6 +69,8 @@ import type {
 
 export type {
   BatchEdge,
+  CellType,
+  CellTypes,
   Change,
   CompactReport,
   CreateOptions,
@@ -73,6 +79,7 @@ export type {
   EngineOptions,
   ExecuteAsOfOptions,
   ExecuteOptions,
+  HybridSearchOptions,
   ImportRowsOptions,
   LpgEdge,
   LpgImportData,
@@ -94,6 +101,7 @@ export type {
   SchemaLabel,
   SchemaProperty,
   SearchResult,
+  SpatialPoint,
   StorageStats,
   TextIndexOptions,
   TextSearchOptions,
@@ -264,7 +272,7 @@ export class GrafeoDB {
     vectorProp: string,
     queryText: string,
     k: number,
-    options?: TextSearchOptions,
+    options?: HybridSearchOptions,
   ): Promise<SearchResult[]> {
     return this.open().hybridSearch(label, textProp, vectorProp, queryText, k, options);
   }

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { HybridSearchOptions } from './types';
 
 // Mock the WASM module before importing GrafeoDB
 vi.mock('@grafeo-db/wasm', () => import('./__mocks__/wasm'));
@@ -307,6 +308,14 @@ describe('GrafeoDB', () => {
     it('hybridSearch returns array', async () => {
       const results = await db.hybridSearch('Person', 'name', 'embedding', 'Alice', 5);
       expect(Array.isArray(results)).toBe(true);
+    });
+
+    it('hybridSearch passes the vector half and fusion options', async () => {
+      const wasm = (db as unknown as { wasm: Record<string, (...a: unknown[]) => unknown> }).wasm;
+      const spy = vi.spyOn(wasm, 'hybridSearch');
+      const options: HybridSearchOptions = { queryVector: [0.1, 0.9], fusion: 'weighted', weights: [0.2, 0.8], ef: 64 };
+      await db.hybridSearch('Person', 'name', 'embedding', 'Alice', 5, options);
+      expect(spy).toHaveBeenCalledWith('Person', 'name', 'embedding', 'Alice', 5, options);
     });
 
     it('createTextIndex triggers persistence when persisted', async () => {

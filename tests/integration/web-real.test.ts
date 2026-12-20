@@ -547,3 +547,109 @@ describe('upgrade: databases persisted by @grafeo-db/web 0.6.2', () => {
     await db.close();
   });
 });
+
+describe.each([
+  ['full', GrafeoDB],
+  ['lite', GrafeoDBLite],
+] as const)('Grafeo 0.6.4 values through the wrapper (%s)', (name, Db) => {
+  it('a point round trips as { $point }, through a reload too', async () => {
+    const key = `it-point-${name}`;
+    const db = await Db.create({ persist: key });
+    await db.execute('INSERT (:Place {name: $name, loc: $loc})', {
+      params: { name: 'Amsterdam', loc: { $point: { longitude: 4.9041, latitude: 52.3676 } } },
+    });
+    const amsterdam = { $point: { crs: 'wgs-84', longitude: 4.9041, latitude: 52.3676 } };
+    expect(
+      await db.execute('MATCH (p:Place) RETURN p.loc AS loc, p.loc.latitude AS lat, p.loc IS TYPED POINT AS typed'),
+    ).toEqual([{ loc: amsterdam, lat: 52.3676, typed: true }]);
+    expect(await db.execute('RETURN $p AS p', { params: { p: { $point: { x: 1, y: 2, z: 3 } } } })).toEqual([
+      { p: { $point: { crs: 'cartesian-3d', x: 1, y: 2, z: 3 } } },
+    ]);
+    await db.close();
+
+    // A snapshot that holds a point is format v6, which 0.6.3 and earlier refuse.
+    expect((await new PersistenceManager(key).load())?.[0]).toBe(6);
+    const reloaded = await Db.create({ persist: key });
+    expect(await reloaded.execute('MATCH (p:Place) RETURN p.loc AS loc')).toEqual([{ loc: amsterdam }]);
+    await reloaded.clear();
+    await reloaded.close();
+  });
+
+  it('a timestamp goes in as a Date or { $timestamp_us } and comes back as text with microseconds', async () => {
+    const db = await Db.create();
+    await db.execute('INSERT (:Event {at: $at})', { params: { at: new Date('2026-12-20T10:30:00.123Z') } });
+    expect(await db.execute('MATCH (e:Event) RETURN e.at AS at, e.at IS TYPED TIMESTAMP AS typed')).toEqual([
+      { at: '2026-12-20T10:30:00.123000Z', typed: true },
+    ]);
+    const micros = Date.UTC(2026, 11, 20, 10, 30) * 1000 + 123456;
+    await db.execute('MATCH (e:Event) SET e.at = $at', { params: { at: { $timestamp_us: micros } } });
+
+    const copy = await Db.create();
+    await copy.import(await db.export());
+    expect(await copy.execute('MATCH (e:Event) RETURN e.at AS at')).toEqual([{ at: '2026-12-20T10:30:00.123456Z' }]);
+    await copy.close();
+    await db.close();
+  });
+
+  it('executeRaw reports the type each cell was built with', async () => {
+    const db = await Db.create();
+    await db.execute("INSERT (:P {name: 'Alix'})-[:K]->(:P {name: 'Gus'})");
+    const raw = await db.executeRaw("MATCH (n:P {name: 'Alix'})-[e:K]->() RETURN n, e, n.name AS name");
+    expect(raw.cellTypes).toEqual({ columns: ['node', 'edge', 'any'], runs: [] });
+    await db.close();
+  });
+
+  it('queries that 0.6.4 answers differently', async () => {
+    const db = await Db.create();
+    await db.execute("INSERT (:P {name: 'Alix'}), (:P {name: 'Gus'})");
+    await expect(db.execute("RETURN 'a' || 1 AS x")).rejects.toThrow(/CAST\(x AS STRING\)/);
+    expect(await db.execute("RETURN 'a' || CAST(1 AS STRING) AS x")).toEqual([{ x: 'a1' }]);
+    await expect(db.execute('UNWIND [0] AS x MATCH (x)-->(y) RETURN y')).rejects.toThrow(/^GRAFEO-Q002: /);
+    // A node built into a value is the node, not its id.
+    const [{ xs }] = await db.execute<{ xs: { _id: number }[] }>(
+      'MATCH (n:P) WITH n ORDER BY n.name RETURN [x IN collect(n) | x] AS xs',
+    );
+    expect(xs.map((x) => x._id)).toEqual([0, 1]);
+    await db.close();
+  });
+});
+
+describe('Grafeo 0.6.4 features of the full build', () => {
+  it('point() and distance() run in the full build and are refused in lite', async () => {
+    const distance =
+      'RETURN distance(point({longitude: 4.9041, latitude: 52.3676}), point({longitude: 5.1214, latitude: 52.0907})) AS d';
+    const db = await GrafeoDB.create();
+    const [{ d }] = await db.execute<{ d: number }>(distance);
+    expect(d).toBeGreaterThan(30_000);
+    expect(d).toBeLessThan(40_000);
+    await db.close();
+
+    const lite = await GrafeoDBLite.create();
+    await expect(lite.execute(distance)).rejects.toThrow(/^GRAFEO-Q004: .*'spatial' feature/);
+    await lite.close();
+  });
+
+  it('hybridSearch runs its vector half with queryVector', async () => {
+    const db = await GrafeoDB.create();
+    await db.execute(
+      "INSERT (:A {t: 'graph databases', e: vector([1.0, 0.0])}), (:A {t: 'cooking pasta', e: vector([0.0, 1.0])})",
+    );
+    await db.createTextIndex('A', 't');
+    await db.createVectorIndex('A', 'e', { dimensions: 2 });
+
+    expect((await db.hybridSearch('A', 't', 'e', 'graph', 2)).map((r) => r.id)).toEqual([0]);
+    const both = await db.hybridSearch('A', 't', 'e', 'graph', 2, { queryVector: new Float32Array([0, 1]) });
+    expect(both.map((r) => r.id).sort()).toEqual([0, 1]);
+    const vectorFirst = await db.hybridSearch('A', 't', 'e', 'graph', 2, {
+      queryVector: [0, 1],
+      fusion: 'weighted',
+      weights: [0.1, 0.9],
+      ef: 32,
+    });
+    expect(vectorFirst[0].id).toBe(1);
+    await expect(db.hybridSearch('A', 't', 'e', 'graph', 2, { fusion: 'max' as never })).rejects.toThrow(
+      /fusion must be "rrf" or "weighted"/,
+    );
+    await db.close();
+  });
+});

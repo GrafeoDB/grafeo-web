@@ -7,6 +7,8 @@ import { ensureWasmInitialized } from './wasm-init';
 import { WorkerProxy } from './worker-proxy';
 import type {
   BatchEdge,
+  CellType,
+  CellTypes,
   Change,
   CompactReport,
   CreateOptions,
@@ -15,6 +17,7 @@ import type {
   EngineOptions,
   ExecuteAsOfOptions,
   ExecuteOptions,
+  HybridSearchOptions,
   ImportRowsOptions,
   LpgEdge,
   LpgImportData,
@@ -37,6 +40,7 @@ import type {
   SchemaLabel,
   SchemaProperty,
   SearchResult,
+  SpatialPoint,
   StorageStats,
   TextIndexOptions,
   TextSearchOptions,
@@ -52,6 +56,8 @@ import type {
 
 export type {
   BatchEdge,
+  CellType,
+  CellTypes,
   Change,
   CompactReport,
   CreateOptions,
@@ -60,6 +66,7 @@ export type {
   EngineOptions,
   ExecuteAsOfOptions,
   ExecuteOptions,
+  HybridSearchOptions,
   ImportRowsOptions,
   LpgEdge,
   LpgImportData,
@@ -82,6 +89,7 @@ export type {
   SchemaLabel,
   SchemaProperty,
   SearchResult,
+  SpatialPoint,
   StorageStats,
   TextIndexOptions,
   TextSearchOptions,
@@ -170,7 +178,8 @@ export class GrafeoDB {
         options.persist,
         persistence,
         WasmDatabase.version(),
-        (snapshot) => WasmDatabase.importSnapshot(snapshot, engineOptions),
+        // The database's own state: it reopens whatever its size.
+        (snapshot) => WasmDatabase.importSnapshot(snapshot, { ...engineOptions, maxSnapshotBytes: snapshot.byteLength }),
         () => new WasmDatabase(engineOptions),
       );
     } else {
@@ -472,7 +481,9 @@ export class GrafeoDB {
   /**
    * Combined BM25 + vector search. Requires 'hybrid-search' WASM feature.
    *
-   * @param options - `filters` keeps only matching nodes before the two searches are fused.
+   * @param options - `queryVector` runs the vector half (without it only the text half
+   *   runs), `fusion` and `weights` combine the halves, `ef` sets the vector half's beam
+   *   width, and `filters` keeps only matching nodes before the halves are fused.
    */
   async hybridSearch(
     label: string,
@@ -480,7 +491,7 @@ export class GrafeoDB {
     vectorProp: string,
     queryText: string,
     k: number,
-    options?: TextSearchOptions,
+    options?: HybridSearchOptions,
   ): Promise<SearchResult[]> {
     this.assertOpen();
     if (this.proxy) {

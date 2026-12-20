@@ -2,7 +2,7 @@
  * Type declarations for @grafeo-db/wasm and @grafeo-db/wasm-lite.
  *
  * These mirror the wasm-bindgen generated types of the WASM crate
- * (0.6.3), with the result shapes the generated `any` leaves out.
+ * (0.6.4), with the result shapes the generated `any` leaves out.
  * The lite variant leaves out the other query languages and the AI search
  * features at the WASM level.
  */
@@ -10,8 +10,11 @@ declare module '@grafeo-db/wasm' {
   export class Database {
     /**
      * Creates a new in-memory database. `options` (0.6.2): `memoryLimit`,
-     * `historyRetention`, and (0.6.3) `pathSearchBudget`; an older build
-     * ignores a key it does not know.
+     * `historyRetention`, (0.6.3) `pathSearchBudget`, and (0.6.4)
+     * `historyRetentionLimit`, `planCacheLimit`, `pathExpansionLimit`,
+     * `maxQueryLength`, `maxIdentifierLength`, `snapshotRetentionLimit`; a
+     * build ignores a key it does not know (`maxSnapshotBytes` is read by
+     * `importSnapshot` only).
      */
     constructor(options?: import('./types').EngineOptions);
 
@@ -26,6 +29,7 @@ declare module '@grafeo-db/wasm' {
       rows: unknown[][];
       executionTimeMs?: number;
       warnings: { code: string; kind: string; message: string }[];
+      cellTypes?: import('./types').CellTypes;
     };
 
     /**
@@ -60,6 +64,7 @@ declare module '@grafeo-db/wasm' {
       rows: unknown[][];
       executionTimeMs?: number;
       warnings: { code: string; kind: string; message: string }[];
+      cellTypes?: import('./types').CellTypes;
     };
 
     /** Executes a GQL query with parameters and returns raw columns/rows (0.6). */
@@ -71,6 +76,7 @@ declare module '@grafeo-db/wasm' {
       rows: unknown[][];
       executionTimeMs?: number;
       warnings: { code: string; kind: string; message: string }[];
+      cellTypes?: import('./types').CellTypes;
     };
 
     /** Executes a query in a language with parameters and returns raw columns/rows (0.6). */
@@ -83,6 +89,7 @@ declare module '@grafeo-db/wasm' {
       rows: unknown[][];
       executionTimeMs?: number;
       warnings: { code: string; kind: string; message: string }[];
+      cellTypes?: import('./types').CellTypes;
     };
 
     /** Executes a Cypher query. Requires 'cypher' WASM feature. */
@@ -121,7 +128,10 @@ declare module '@grafeo-db/wasm' {
       options?: object,
     ): { id: number; score: number }[];
 
-    /** Combined BM25 + vector search. Requires 'hybrid-search' feature. */
+    /**
+     * Combined BM25 + vector search. Requires 'hybrid-search' feature.
+     * `options` (0.6.4): `queryVector`, `fusion`, `weights`, `ef`, `filters`.
+     */
     hybridSearch(
       label: string,
       textProp: string,
@@ -382,6 +392,7 @@ declare module '@grafeo-db/wasm-lite' {
       rows: unknown[][];
       executionTimeMs?: number;
       warnings: { code: string; kind: string; message: string }[];
+      cellTypes?: import('./types').CellTypes;
     };
     executeWithParams(
       query: string,
@@ -395,6 +406,7 @@ declare module '@grafeo-db/wasm-lite' {
       rows: unknown[][];
       executionTimeMs?: number;
       warnings: { code: string; kind: string; message: string }[];
+      cellTypes?: import('./types').CellTypes;
     };
     compact(): { checkpointed: boolean; versions_collected: number; rows_compressed: number; duration_ms: number };
     nodeCount(): number;

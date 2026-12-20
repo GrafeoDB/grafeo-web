@@ -32,6 +32,19 @@ describe('engineOptionsOf', () => {
     expect(engineOptionsOf({ pathSearchBudget: 64 })).toEqual({ pathSearchBudget: 64 });
   });
 
+  it('keeps the settings Grafeo 0.6.4 adds', () => {
+    const added = {
+      historyRetentionLimit: 1 << 20,
+      planCacheLimit: 0,
+      pathExpansionLimit: 1000,
+      maxQueryLength: 4096,
+      maxIdentifierLength: 64,
+      snapshotRetentionLimit: 2 << 20,
+      maxSnapshotBytes: 8 << 20,
+    };
+    expect(engineOptionsOf({ ...added, persist: 'x', worker: true } as CreateOptions)).toEqual(added);
+  });
+
   it('is undefined when none is set', () => {
     expect(engineOptionsOf()).toBeUndefined();
     const persistOnly: CreateOptions = { persist: 'x' };
@@ -73,7 +86,8 @@ describe.each([
 
     const importSnapshot = vi.spyOn(MockDatabase, 'importSnapshot');
     const again = await Db.create({ persist: key, ...options });
-    expect(importSnapshot).toHaveBeenCalledWith(expect.any(Uint8Array), options);
+    const [snapshot, opened] = importSnapshot.mock.calls[0];
+    expect(opened).toEqual({ ...options, maxSnapshotBytes: snapshot.byteLength });
     expect(engineOf(again).openOptions).toEqual(options);
     expect(await again.nodeCount()).toBe(1);
     await again.close();
@@ -93,6 +107,40 @@ describe.each([
     const again = await Db.create({ persist: key });
     expect(await again.nodeCount()).toBe(1);
     await again.close();
+  });
+
+  it('a persisted database reopens whatever maxSnapshotBytes says', async () => {
+    const key = freshKey();
+    const first = await Db.create({ persist: key });
+    await first.execute("INSERT (:Person {name: 'Alix'})");
+    await first.close();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    const again = await Db.create({ persist: key, maxSnapshotBytes: 1 });
+    expect(await again.nodeCount()).toBe(1);
+    expect(warn).not.toHaveBeenCalled();
+    await again.close();
+  });
+
+  it('import() and signedImport() refuse a snapshot past maxSnapshotBytes and keep the data', async () => {
+    const source = await Db.create();
+    await source.execute("INSERT (:Person {name: 'Alix'})");
+    const snapshot = await source.export();
+    const key = new Uint8Array([1, 2, 3]);
+    const signed = await source.signedExport(key);
+    await source.close();
+
+    const db = await Db.create({ maxSnapshotBytes: 1 });
+    await db.execute("INSERT (:Person {name: 'Gus'}), (:Person {name: 'Vincent'})");
+    await expect(db.import(snapshot)).rejects.toThrow(/past maxSnapshotBytes/);
+    await expect(db.signedImport(signed, key)).rejects.toThrow(/past maxSnapshotBytes/);
+    expect(await db.nodeCount()).toBe(2);
+    await db.close();
+
+    const roomy = await Db.create({ maxSnapshotBytes: snapshot.data.byteLength });
+    await roomy.import(snapshot);
+    expect(await roomy.nodeCount()).toBe(1);
+    await roomy.close();
   });
 
   it('a clear() that cannot open the fresh database keeps the old one', async () => {
