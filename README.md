@@ -103,6 +103,19 @@ const result = await db.execute(
 
 Parameters work with all query languages, with `execute()` and `executeRaw()`, and in the lite build.
 
+A point (Experimental) travels as a tagged object, in parameters and in results: `{ $point: { longitude, latitude } }` or `{ $point: { x, y } }`, with an optional third coordinate. Results name its `crs`, and `p.latitude` reads a component. A `Date` goes in as a timestamp and comes back as ISO text with microseconds:
+
+```typescript
+await db.execute(`INSERT (:Place {name: 'Amsterdam', loc: $loc, seen: $seen})`, {
+  params: { loc: { $point: { longitude: 4.9041, latitude: 52.3676 } }, seen: new Date() },
+});
+await db.execute(`MATCH (p:Place) RETURN p.loc, p.seen`);
+// [{ 'p.loc': { $point: { crs: 'wgs-84', longitude: 4.9041, latitude: 52.3676 } },
+//    'p.seen': '2026-12-20T10:30:00.123000Z' }]
+```
+
+`point()`, `distance()` (metres on WGS84) and `withinBBox()` need the full build.
+
 ## API
 
 ### `GrafeoDB`
@@ -114,7 +127,7 @@ Parameters work with all query languages, with `execute()` and `executeRaw()`, a
 | `GrafeoDB.create(options?)`      | Create a database instance                                                  |
 | `GrafeoDB.version()`             | Get the WASM engine version                                                 |
 | `db.execute(query, options?)`    | Execute a query, returns `Record<string, unknown>[]`                        |
-| `db.executeRaw(query, options?)` | Execute a query, returns columns + rows + timing + `counters`               |
+| `db.executeRaw(query, options?)` | Execute a query, returns columns + rows + timing + `counters` + `cellTypes` |
 | `db.nodeCount()`                 | Number of nodes                                                             |
 | `db.edgeCount()`                 | Number of edges                                                             |
 | `db.getNodeEdges(id, options?)`  | A node's edges as `[neighborId, edgeId]` pairs (`{ direction, edgeTypes }`) |
@@ -203,11 +216,12 @@ await db.upsertEdges('IMPORTS', [{ id: 'a>b', src: 'a.rs', dst: 'b.rs' }], {
 | `db.textSearch(label, property, query, k, options?)`                  | Full-text search returning `[{id, score}]` |
 | `db.hybridSearch(label, textProp, vectorProp, queryText, k, options?)` | Combined BM25 + vector search              |
 
-Text index options: `{ k1, b, tokenizer, stopWords }`, with the tokenizers `'simple'` (default), `'standard'` (every word, for languages such as Russian or Greek) and `'cjk_bigram'` (Chinese, Japanese, Korean). Search options: `{ filters }`, the property filters `vectorSearch()` takes, applied before the search so up to `k` matching results come back:
+Text index options: `{ k1, b, tokenizer, stopWords }`, with the tokenizers `'simple'` (default), `'standard'` (every word, for languages such as Russian or Greek) and `'cjk_bigram'` (Chinese, Japanese, Korean). Search options: `{ filters }`, the property filters `vectorSearch()` takes, applied before the search so up to `k` matching results come back. Hybrid search runs its vector half only with `queryVector`, and also takes `fusion` (`'rrf'`, the default, or `'weighted'` with `weights: [text, vector]`) and `ef`:
 
 ```typescript
 await db.createTextIndex('Doc', 'body', { tokenizer: 'standard', k1: 1.5 });
 await db.textSearch('Doc', 'body', 'graph', 10, { filters: { city: 'Berlin' } });
+await db.hybridSearch('Doc', 'body', 'emb', 'graph', 10, { queryVector: new Float32Array([0.1, 0.9, 0.3]) });
 ```
 
 ### `CreateOptions`
@@ -223,10 +237,17 @@ await db.textSearch('Doc', 'body', 'graph', 10, { filters: { city: 'Berlin' } })
   memoryLimit?: number;        // Bytes the database may hold (default: 768 MiB)
   pathSearchBudget?: number;   // Bytes one path search may hold (default: a quarter of memoryLimit, at most 256 MiB)
   historyRetention?: 'off' | 'forever' | number; // History for executeAsOf(), in ms (default: 'off')
+  historyRetentionLimit?: number;  // Bytes of replaced data the history keeps (default: no limit)
+  planCacheLimit?: number;         // Bytes of cached plans, 0 for none (default: memoryLimit / 64, 4 to 64 MiB)
+  pathExpansionLimit?: number;     // Edges and path elements one statement's path searches handle (default: 100 million)
+  maxQueryLength?: number;         // Longest statement in bytes (default: 16 MiB)
+  maxIdentifierLength?: number;    // Longest name in a statement in bytes (default: 16 KiB)
+  snapshotRetentionLimit?: number; // Bytes of replaced data an open transaction may still read (default: memoryLimit / 4)
+  maxSnapshotBytes?: number;       // Largest snapshot import() and signedImport() take (default: memoryLimit)
 }
 ```
 
-A write past `memoryLimit`, or a variable-length or shortest-path search past `pathSearchBudget`, throws `GRAFEO-S001` and changes nothing. A setting the engine refuses (`memoryLimit: 0`) makes `create()` throw and leaves a persisted database as it was. The lite build takes the same settings.
+A write past `memoryLimit`, or a variable-length or shortest-path search past `pathSearchBudget`, throws `GRAFEO-S001` and changes nothing. Past `pathExpansionLimit` a statement throws `GRAFEO-Q009`, a statement or name past its length limit `GRAFEO-Q002` (parameters do not count), and a transaction past `snapshotRetentionLimit` the retryable `GRAFEO-T012`. A setting the engine refuses (`memoryLimit: 0`) makes `create()` throw and leaves a persisted database as it was. A database persisted in IndexedDB reopens whatever its size; `maxSnapshotBytes` bounds only `import()` and `signedImport()`. The lite build takes the same settings.
 
 ### `ExecuteOptions`
 
@@ -256,7 +277,7 @@ Persistence triggers after every query execution (the debounce interval prevents
 
 ### Upgrading
 
-Databases persisted by `@grafeo-db/web` 0.5 and later load without any step on your side; the query changes per release are in the [CHANGELOG](CHANGELOG.md) and Grafeo's [Upgrading to 0.6](https://docs.grafeo.dev/get-started/upgrading/0.6/). A saved database has no way back: 0.5.x cannot read the v5 snapshots 0.6 writes (export with `db.export()` first if a downgrade may be needed), 0.6.0 refuses a snapshot with a named vector index, 0.6.1 opens a 0.6.2 snapshot without the indexes `CREATE INDEX` holds on a label, and 0.6.2 refuses a 0.6.3 snapshot that holds a standalone type a graph type lists. A refused snapshot (from a newer Grafeo, or with data the lite build cannot keep) is kept under `<key>__backup` and the database starts empty; open that key with the full build to export it.
+Databases persisted by `@grafeo-db/web` 0.5 and later load without any step on your side; the query changes per release are in the [CHANGELOG](CHANGELOG.md) and Grafeo's [Upgrading to 0.6](https://docs.grafeo.dev/get-started/upgrading/0.6/). A saved database has no way back: 0.5.x cannot read the v5 snapshots 0.6 writes (export with `db.export()` first if a downgrade may be needed), 0.6.0 refuses a snapshot with a named vector index, 0.6.1 opens a 0.6.2 snapshot without the indexes `CREATE INDEX` holds on a label, 0.6.2 refuses a 0.6.3 snapshot that holds a standalone type a graph type lists, and 0.6.3 refuses a 0.6.4 snapshot that holds a point (format v6). A refused snapshot (from a newer Grafeo, or with data the lite build cannot keep) is kept under `<key>__backup` and the database starts empty; open that key with the full build to export it.
 
 ### Storage Management
 
@@ -447,7 +468,7 @@ Requires WebAssembly, IndexedDB and Web Workers.
 | Constraint       | Limit                                             |
 | ---------------- | ------------------------------------------------- |
 | Database size    | ~500 MB (IndexedDB quota)                         |
-| Memory           | 768 MiB by default (`memoryLimit`): writes past it are refused with `GRAFEO-S001`; the browser may impose a lower ceiling. No per-query limit: a large sort or grouping is bound only by `memoryLimit` |
+| Memory           | 768 MiB by default (`memoryLimit`): writes past it, and a statement or result that would pass it, are refused with `GRAFEO-S001`; the browser may impose a lower ceiling |
 | Concurrency      | Single writer, multiple readers                   |
 | `changesSince()` | Throws: the WASM engine has no change tracking yet |
 
