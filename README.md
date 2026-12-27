@@ -1,4 +1,9 @@
-# @grafeo-db/web
+<picture>
+  <source media="(max-width: 556px) and (prefers-color-scheme: dark), (min-width: 768px) and (max-width: 844px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/GrafeoDB/grafeo-web/main/.github/readme/header-narrow-dark.svg">
+  <source media="(max-width: 556px), (min-width: 768px) and (max-width: 844px)" srcset="https://raw.githubusercontent.com/GrafeoDB/grafeo-web/main/.github/readme/header-narrow-light.svg">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/GrafeoDB/grafeo-web/main/.github/readme/header-dark.svg">
+  <img alt="Grafeo web: Grafeo in the browser through WebAssembly, with IndexedDB persistence. No backend." src="https://raw.githubusercontent.com/GrafeoDB/grafeo-web/main/.github/readme/header-light.svg" width="100%">
+</picture>
 
 [![CI](https://github.com/GrafeoDB/grafeo-web/actions/workflows/ci.yml/badge.svg)](https://github.com/GrafeoDB/grafeo-web/actions/workflows/ci.yml)
 [![codecov](https://codecov.io/gh/GrafeoDB/grafeo-web/graph/badge.svg)](https://codecov.io/gh/GrafeoDB/grafeo-web)
