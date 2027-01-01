@@ -33,7 +33,7 @@ describe('Real WASM: Database basics', () => {
   it('creates a database and returns version', () => {
     const version = Database.version();
     expect(version).toMatch(/^\d+\.\d+\.\d+/);
-    expect(version).toMatch(/^0\.6\.4($|-)/);
+    expect(version).toMatch(/^0\.6\.5($|-)/);
     expect(LiteDatabase.version()).toBe(version);
   });
 

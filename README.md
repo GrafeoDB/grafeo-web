@@ -35,7 +35,7 @@ npm install @grafeo-db/web
 
 ### Requirements
 
-- `@grafeo-db/web` versions in lockstep with [Grafeo](https://github.com/GrafeoDB/grafeo): 0.6.2 depends on exactly `@grafeo-db/wasm` and `@grafeo-db/wasm-lite` 0.6.2, installed with it. Do not add another version of either to your app.
+- `@grafeo-db/web` versions in lockstep with [Grafeo](https://github.com/GrafeoDB/grafeo): 0.6.5 depends on exactly `@grafeo-db/wasm` and `@grafeo-db/wasm-lite` 0.6.5, installed with it. Do not add another version of either to your app.
 - A browser with WebAssembly, ES modules in workers, and IndexedDB (see [Browser Support](#browser-support)).
 - A bundler that handles `.wasm` imports of ES modules (Vite with `vite-plugin-wasm`, webpack 5 with `experiments.asyncWebAssembly`, and the like): the engine packages are wasm-pack `bundler` builds.
 - Node.js 22 or later to build and test this package.
@@ -70,7 +70,7 @@ for (const row of result) {
 }
 
 // Check version
-console.log(GrafeoDB.version()); // e.g. "0.6.2"
+console.log(GrafeoDB.version()); // e.g. "0.6.5"
 
 // Cleanup
 await db.close();
