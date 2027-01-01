@@ -2,6 +2,40 @@
 
 All notable changes to `@grafeo-db/web`.
 
+## [0.6.5] - Unreleased
+
+Correctness release: the engine is Grafeo Core 0.6.5, in which many queries that returned wrong rows, or changed the wrong data without an error, now give the right result or a clear error. A query that ran in 0.6.4 can therefore fail or return something else; [Upgrading to 0.6](https://docs.grafeo.dev/get-started/upgrading/0.6/) shows how to change such queries. The API of this package is the same as in 0.6.4, and persisted databases load unchanged.
+
+### Changed
+
+Queries that ran in 0.6.4 and now fail or answer differently, from Grafeo Core 0.6.5; the full list is in Grafeo's [CHANGELOG](https://github.com/GrafeoDB/grafeo/blob/main/CHANGELOG.md).
+
+- **A name that a subquery cannot see is an error**: a misspelled name in an `EXISTS`, `COUNT`, `VALUE`, list condition or sort key fails with `GRAFEO-Q002` ("Undefined variable"). In 0.6.4 it was null or any node, so a `DELETE` behind such a condition could remove every node.
+- **A null in a `MERGE` pattern is an error**: it fails with `GRAFEO-Q002` and writes nothing, where 0.6.4 matched every node without that property. Leave out rows without a key first, and `SET` a property that may be null.
+- **A `SET` reads another node as it was before the clause**: `MATCH (a:P)-[:R]->(b:P) SET a.k = b.k + 1` no longer depends on the order in which the nodes were created.
+- **Names inside a repeated GQL pattern are lists**: after `((x)-[:KNOWS]->(y)){1,3}`, `y.name` and `DELETE y` are errors. Read `y[-1].name`, or name the end beside the pattern.
+- **A returned name in an `ORDER BY` is the returned column**: `RETURN p.name AS p ORDER BY p.age` is an error, since a text has no `age`. Give the column another name.
+- **A name stands for one thing**: one name for a node and an edge, or for a path and a node, fails with `GRAFEO-Q002` or `22G12`, also in a subquery.
+- **A `CAST` or a date literal without a value is an error**: a `CAST` of text that gives no date, time or datetime fails with `22007`, and `DATE '2024-13-01'` with `42000`, where 0.6.4 gave null and a string.
+- **GraphQL refuses what it ignored**: a mutation with several fields, a limit or an order beside another argument of a delete, and `where` in an update fail. In 0.6.4 `deletePerson(name: "Gus", first: 1)` deleted every Gus.
+
+### Fixed
+
+From Grafeo Core 0.6.5. Many of these wrong rows also reached a `DELETE` or `SET` after them, which then changed the wrong data.
+
+- **Subqueries, `OPTIONAL MATCH` and repeated patterns find the right rows**: a name of the row around a subquery means that row's node, and labels and conditions inside a repeated pattern hold at every step.
+- **`ORDER BY`, `DISTINCT` and aggregates keep the right rows and values**: a sort by a renamed variable or a computed key sorts, and two subqueries beside an aggregate no longer share a value.
+- **Constraints are checked wherever they are listed**: a `UNIQUE`, `NODE KEY` or `NOT NULL` constraint could go unchecked, so duplicates may have got in; the upgrade guide has the steps to find them and to make such a constraint again.
+- **GraphQL deletes and counts follow all their arguments**: `deletePerson(name: "Gus", age: 25)` deleted every Gus whatever the age.
+- **SPARQL and Turtle names end where they should**: a name before a dot or a non-breaking space was stored as another name. Terms stored that way keep their wrong names; the upgrade guide shows how to find them.
+- **A time parameter may have seconds in its offset**: `{ $time: '12:34:56+02:05:59' }` is a time, where 0.6.4 kept it as an object; `$zoned_datetime` works the same way.
+
+### Upgrading
+
+- **The engine**: `@grafeo-db/wasm` and `@grafeo-db/wasm-lite` `0.6.5`, pinned to that exact version. Both now ship `NOTICE`, `LICENSE-UNICODE` and `LICENSE-THIRD-PARTY`, the licences of the software compiled into them.
+- **Persisted databases carry over**: the snapshots of 0.5.x and 0.6.x releases load unchanged, and 0.6.4 opens the snapshots 0.6.5 writes.
+- **Binaries are up to 3% larger**: the full WebAssembly binary is 2.56 MB gzipped (2.49 MB in 0.6.4) and the lite one 1.77 MB (1.72 MB).
+
 ## [0.6.4] - 2026-12-20
 
 Points and limits release: a property can hold a point, `create()` takes the limits Grafeo 0.6.4 adds, hybrid search runs its vector half, and the engine is Grafeo Core 0.6.4. Results that change on upgrade: `||` joins only strings (`CAST(x AS STRING)` keeps the text), a value where a pattern needs a node is refused (write `MATCH (x) WHERE id(x) = 1`), a statement or result that would pass `memoryLimit` fails with `GRAFEO-S001`, and `import()` refuses a snapshot larger than `memoryLimit` unless `maxSnapshotBytes` allows it. Databases persisted by 0.6.3 load unchanged, and one that holds a point cannot go back to 0.6.3.
