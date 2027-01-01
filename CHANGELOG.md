@@ -2,7 +2,7 @@
 
 All notable changes to `@grafeo-db/web`.
 
-## [0.6.5] - Unreleased
+## [0.6.5] - 2027-01-01
 
 Correctness release: the engine is Grafeo Core 0.6.5, in which many queries that returned wrong rows, or changed the wrong data without an error, now give the right result or a clear error. A query that ran in 0.6.4 can therefore fail or return something else; [Upgrading to 0.6](https://docs.grafeo.dev/get-started/upgrading/0.6/) shows how to change such queries. The API of this package is the same as in 0.6.4, and persisted databases load unchanged.
 
